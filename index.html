@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>완벽 난이도 오목 AI</title>
+<style>
+  body { font-family: Arial; text-align: center; margin:0; padding:0; background:#f0f0f0; }
+  h1 { margin-top: 10px; }
+  #board-container { display:flex; justify-content:center; margin:10px; overflow-x:auto; }
+  table { border-collapse: collapse; background:#deb887; touch-action: manipulation; }
+  td {
+    width: 35px; height: 35px; border: 1px solid #333; cursor: pointer;
+    text-align:center; vertical-align:middle; position:relative; border-radius:3px;
+  }
+  td::after {
+    content:""; position:absolute; top:50%; left:50%; width:80%; height:80%; border-radius:50%;
+    transform:translate(-50%, -50%) scale(0); transition: transform 0.2s, box-shadow 0.2s;
+  }
+  td.X::after { background:blue; }
+  td.O::after { background:red; }
+  td.X.active::after, td.O.active::after { transform:translate(-50%, -50%) scale(1); }
+  td.win::after { box-shadow: 0 0 10px 5px yellow; }
+  #message { font-size: 18px; margin-top: 10px; color: #333; }
+</style>
+</head>
+<body>
+<h1>완벽 난이도 오목 AI</h1>
+<p>플레이어: X(파랑), 컴퓨터: O(빨강)</p>
+<div id="board-container"><table id="board"></table></div>
+<p id="message"></p>
+
+<script>
+const BOARD_SIZE = 15;
+const MAX_DEPTH = 4; // 거의 완벽 난이도
+let board = Array.from({length:BOARD_SIZE},()=>Array(BOARD_SIZE).fill(''));
+const table = document.getElementById('board');
+const message = document.getElementById('message');
+
+// 테이블 생성
+for(let i=0;i<BOARD_SIZE;i++){
+  const row = table.insertRow();
+  for(let j=0;j<BOARD_SIZE;j++){
+    const cell = row.insertCell();
+    cell.dataset.row=i; cell.dataset.col=j;
+    cell.addEventListener('click',playerMove);
+    cell.addEventListener('touchstart',playerMove);
+  }
+}
+
+// 승리 체크 & 5목 좌표 반환
+function checkWinCoords(symbol){
+  const dirs=[[1,0],[0,1],[1,1],[1,-1]];
+  for(let i=0;i<BOARD_SIZE;i++){
+    for(let j=0;j<BOARD_SIZE;j++){
+      for(const [dx,dy] of dirs){
+        let coords=[];
+        for(let k=0;k<5;k++){
+          let x=i+dx*k, y=j+dy*k;
+          if(x<0||y<0||x>=BOARD_SIZE||y>=BOARD_SIZE||board[x][y]!==symbol) break;
+          coords.push([x,y]);
+        }
+        if(coords.length===5) return coords;
+      }
+    }
+  }
+  return null;
+}
+
+// 플레이어 수
+function playerMove(e){
+  e.preventDefault();
+  const r=e.target.dataset.row, c=e.target.dataset.col;
+  if(board[r][c]!=='') return;
+  placeStone(r,c,'X');
+  const winCoords = checkWinCoords('X');
+  if(winCoords){highlightWin(winCoords); message.textContent='플레이어 승리!'; disableBoard(); return;}
+  setTimeout(computerMove,200);
+}
+
+// 돌 놓기
+function placeStone(r,c,symbol){ 
+  board[r][c]=symbol;
+  const cell=table.rows[r].cells[c];
+  cell.classList.add(symbol,'active');
+}
+
+// 승리 강조
+function highlightWin(coords){
+  coords.forEach(([r,c])=>{
+    table.rows[r].cells[c].classList.add('win');
+  });
+}
+
+// 컴퓨터 수
+function computerMove(){
+  const move=minimax(board,MAX_DEPTH,true,-Infinity,Infinity)[1];
+  if(move){
+    placeStone(move.r,move.c,'O');
+    const winCoords=checkWinCoords('O');
+    if(winCoords){highlightWin(winCoords); message.textContent='컴퓨터 승리!'; disableBoard();}
+  }
+}
+
+// 후보 생성
+function generateCandidates(b){
+  let candidates=new Set();
+  for(let i=0;i<BOARD_SIZE;i++){
+    for(let j=0;j<BOARD_SIZE;j++){
+      if(b[i][j]!==''){
+        for(let dx=-1;dx<=1;dx++){
+          for(let dy=-1;dy<=1;dy++){
+            let nx=i+dx, ny=j+dy;
+            if(nx>=0 && ny>=0 && nx<BOARD_SIZE && ny<BOARD_SIZE && b[nx][ny]===''){
+              candidates.add(nx+'-'+ny);
+            }
+          }
+        }
+      }
+    }
+  }
+  return candidates.size>0 ? Array.from(candidates).map(s=>{let a=s.split('-'); return {r:+a[0],c:+a[1]}}) : [{r:Math.floor(BOARD_SIZE/2),c:Math.floor(BOARD_SIZE/2)}];
+}
+
+// 평가 함수
+function evaluate(b,symbol){
+  const opponent=symbol==='O'?'X':'O';
+  let score=0; const dirs=[[1,0],[0,1],[1,1],[1,-1]];
+  for(let i=0;i<BOARD_SIZE;i++){
+    for(let j=0;j<BOARD_SIZE;j++){
+      if(b[i][j]==='') continue;
+      for(const [dx,dy] of dirs){
+        let count=0;
+        for(let k=0;k<5;k++){
+          let x=i+dx*k, y=j+dy*k;
+          if(x<0||y<0||x>=BOARD_SIZE||y>=BOARD_SIZE) break;
+          if(b[x][y]===symbol) count++; else break;
+        }
+        if(count>=5) score+=100000; else if(count===4) score+=10000; else if(count===3) score+=1000; else if(count===2) score+=100;
+      }
+    }
+  }
+  return score;
+}
+
+// 미니맥스 + 알파-베타
+function minimax(b,depth,maximizing,alpha,beta){
+  if(checkWinCoords('O')) return [1000000,null];
+  if(checkWinCoords('X')) return [-1000000,null];
+  if(depth===0) return [evaluate(b,'O')-evaluate(b,'X'),null];
+
+  const candidates=generateCandidates(b);
+  let bestMove=null;
+  if(maximizing){
+    let maxEval=-Infinity;
+    for(const {r,c} of candidates){
+      b[r][c]='O';
+      let [evalScore,_]=minimax(b,depth-1,false,alpha,beta);
+      b[r][c]='';
+      if(evalScore>maxEval){maxEval=evalScore; bestMove={r,c};}
+      alpha=Math.max(alpha,evalScore);
+      if(beta<=alpha) break;
+    }
+    return [maxEval,bestMove];
+  } else {
+    let minEval=Infinity;
+    for(const {r,c} of candidates){
+      b[r][c]='X';
+      let [evalScore,_]=minimax(b,depth-1,true,alpha,beta);
+      b[r][c]='';
+      if(evalScore<minEval){minEval=evalScore; bestMove={r,c};}
+      beta=Math.min(beta,evalScore);
+      if(beta<=alpha) break;
+    }
+    return [minEval,bestMove];
+  }
+}
+
+// 게임 종료
+function disableBoard(){
+  for(let i=0;i<BOARD_SIZE;i++)
+    for(let j=0;j<BOARD_SIZE;j++){
+      table.rows[i].cells[j].removeEventListener('click',playerMove);
+      table.rows[i].cells[j].removeEventListener('touchstart',playerMove);
+    }
+}
+</script>
+</body>
+</html>
